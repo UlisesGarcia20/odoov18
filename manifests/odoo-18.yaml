@@ -1,0 +1,103 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: odoo18
+  namespace: odoo-crm
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: odoo18
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: odoo18
+    spec:
+      initContainers:
+      - name: init-config
+        image: busybox:1.35
+        command:
+        - sh
+        - -c
+        - |
+          mkdir -p /etc/odoo
+          mkdir -p /tmp/odoo18/sessions
+          cat > /etc/odoo/odoo.conf << 'EOF'
+          [options]
+          db_host = postgresql
+          db_port = 5432
+          db_user = odoo
+          db_password = odoo123456
+          db_name = odoo18
+          addons_path = /usr/lib/python3/dist-packages/odoo/addons
+          session_dir = /tmp/odoo18/sessions
+          data_dir = /tmp/odoo18/data
+          EOF
+          mkdir -p /tmp/odoo18/data
+        volumeMounts:
+        - name: odoo18-config-vol
+          mountPath: /etc/odoo
+        - name: tmp-vol
+          mountPath: /tmp/odoo18
+      containers:
+      - name: odoo18
+        image: odoo:18
+        imagePullPolicy: IfNotPresent
+        args:
+        - "-c"
+        - "/etc/odoo/odoo.conf"
+        - "-i"
+        - "base"
+        ports:
+        - containerPort: 8069
+          name: web
+        volumeMounts:
+        - name: odoo18-data
+          mountPath: /bitnami/odoo
+        - name: odoo18-config-vol
+          mountPath: /etc/odoo
+        - name: tmp-vol
+          mountPath: /tmp/odoo18
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "500m"
+          limits:
+            memory: "1Gi"
+            cpu: "1000m"
+      volumes:
+      - name: odoo18-data
+        persistentVolumeClaim:
+          claimName: odoo18-data-pvc
+      - name: odoo18-config-vol
+        emptyDir: {}
+      - name: tmp-vol
+        emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: odoo18-service
+  namespace: odoo-crm
+spec:
+  type: ClusterIP
+  ports:
+  - port: 8069
+    targetPort: 8069
+    name: web
+  selector:
+    app: odoo18
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: odoo18-route
+  namespace: odoo-crm
+spec:
+  to:
+    kind: Service
+    name: odoo18-service
+  port:
+    targetPort: 8069
